@@ -1,0 +1,85 @@
+---
+title: "Analyse sanger sequenced BCs from Plate 6: "
+date: "2026-10-13"
+author: "Yuxuan Lan"
+output: html_document
+html_document: default
+pdf_document: default
+---
+This is a cleaned up version of /Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Analysis/CellBarcode_3.22/plate_UMI_constant/Sanger_seq.v1.Rmd
+
+matching sanger sequenced BC to Plate1-6 final BCs.
+```{r}
+# if (!require("BiocManager", quietly = TRUE))
+#     install.packages("BiocManager")
+# BiocManager::install("CellBarcode")
+rm(list=ls())
+library(CellBarcode)
+library(magrittr)
+library(stringr)
+library(dplyr)
+library(stringdist)
+# install.packages("data.table") # for testing cellbarcode
+library(data.table)
+library(Biostrings)
+source('/Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Software/CellBarcode-v1.13.2/method-extract_barcode.yl1.R')
+library(ggplot2)
+#Clear out R before starting anything
+
+fastq_dir="/Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Reads/Raw_merged/"
+analysis_root <- "/Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Analysis/CellBarcode_3.22/plate_UMI_constant"
+
+# this stores all process status for each well
+plate_stats <- c()
+
+OUTPUT=F
+```
+## 1. match Sanger-seq BC to K562 BCs
+### 1.1 search sanger BC against all raw BCs: K562 - 78/5872; sanger - 78/83
+load sanger BCs
+```{r}
+tmp <- read.csv(file="/Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Analysis/CellBarcode_3.22/plate_UMI_constant/run2/plate6.halfplate.postanalysis/sanger_seq/Sanger_barcodes.unix.csv")
+df.sanger_bc <- data.frame(bc=tmp$BC_to_find)
+dim(df.sanger_bc)
+# [1] 83  1
+
+# load raw BC from plate 6
+load(file=sprintf('%s/k562/run1/Ld.RData', analysis_root), verbose = T)
+# Loading objects:
+#   df.ld
+#   df.whitelist
+#   df.bc_backbone
+rm(list=c("df.ld", "tmp"))
+dim(df.bc_backbone)
+# [1] 5872    2
+```
+
+## 2. match Sangler-seq BC to whitelist. whitelist - 13/1261; sanger - 12/83. d=2. 71 sanger BCs to add to whitelist
+```{r}
+# row: sanger BC, col: whitelist
+df.ld <- data.frame(lapply(df.whitelist$bc, function(x){stringdist(df.sanger_bc$bc, x, method = 'lv')} ))
+dim(df.ld)
+# [1]  83 1261
+
+cat("\nSanger BC matched (d=2):", sum(rowSums(df.ld<=2)>0), "\n")
+# Sanger BC matched (d=2): 12
+
+cat("\nK562 whitelist matched (d=2):", sum(colSums(df.ld<=2)>0), "\n")
+# K562 raw BCs matched (d=2): 13
+```
+output 71 sanger BCs as fasta file
+```{r}
+# 
+bc_to_remove <- df.sanger_bc$bc[rowSums(df.ld<=2)>0]
+bc_to_add <- data.frame(bc=df.sanger_bc$bc[!df.sanger_bc$bc%in%bc_to_remove])
+bc_to_add$bc_id <- paste0("sangerBC_", rownames(bc_to_add))
+dim(bc_to_add)
+# [1] 71
+
+# write as fasta file
+writeLines(paste0(">", bc_to_add$bc_id,"\n", bc_to_add$bc), 
+           con = "/Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Analysis/CellBarcode_3.22/plate_UMI_constant/run2/plate6.halfplate.postanalysis/sanger_seq/sanger.add_to_whitelist.fasta")
+
+# output additional whitelist BCs(71)
+write.csv(bc_to_add, file="/Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Analysis/CellBarcode_3.22/plate_UMI_constant/run2/plate6.halfplate.postanalysis/sanger_seq/additional_BC.csv")
+```
