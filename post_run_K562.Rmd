@@ -8,16 +8,14 @@ pdf_document: default
 ---
 
 # post_run_K562.Rmd
-This is a cleaned up version of /Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Analysis/CellBarcode_3.22/plate_UMI_constant/post.run1_K562_v3.Rmd
+This is a cleaned up version of /Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Analysis/CellBarcode_3.22/plate_UMI_constant/post.run1_K562_v4.Rmd
+Run this script after run_K562.Rmd
 
-Version history
+v4: use updated whitelist, inc sanger BCs (total BCs=1332)
 
 v3: as post.run1_K562_v3.Rmd
 output to K562/run1/v3
-1. find K562 bcs in whitelist (d<=1)
-2. find K562 bcs not in whitelist 
-3. filter K562 bcs step2 on coverage >=100 -> produce a list of unique BC with high confidence
-4. for confident unique barcodes, search plate1-5 raw barcode for match (d<=2)
+1. for confident unique barcodes, search plate1-5 raw barcode for match
 
 v2: as post.run_K562_v1.v2.Rmd
 1. find K562 bcs in whitelist
@@ -66,7 +64,7 @@ plate_stats <- c()
 OUTPUT=F
 ```
 ## 1. Unfiltered barcodes, compare to whitelist
-load K562 detected barcodes
+load K562 detected barcodes, whitelist + additional 71 sanger BC
 ```{r}
 
 load(file=sprintf('%s/k562/run1/Ld.RData', analysis_root), verbose = T)
@@ -76,21 +74,31 @@ load(file=sprintf('%s/k562/run1/Ld.RData', analysis_root), verbose = T)
 #   df.bc_backbone
 sum(df.bc_backbone$count)
 # [1] 1082306
+dim(df.bc_backbone)
+# [1] 5872    2
+rm(list=c("df.ld"))
+
+# load sanger BCs
+df.sanger_additional_bc <- read.csv(file="/Users/lany/mount_drives/HPC_Projects/0/0ddcec61-75f4-4347-b696-e96ec587183c/data/results/YL/PIP-3583/Analysis/CellBarcode_3.22/plate_UMI_constant/run2/plate6.halfplate.postanalysis/sanger_seq/additional_BC.csv")
+
+# combine to form new whitelist
+df.whitelist.2 <- rbind(df.whitelist, 
+                        data.frame(bc=df.sanger_additional_bc$bc, wellid=df.sanger_additional_bc$bc_id))
 ```
-### 1.2. How many whitelist barcodes are found the k562 bc?
+### 1.2. How many whitelist barcodes are found the k562 bc: 2,856
 ```{r}
 # compute distance matrix
-df.ld <- data.frame(lapply(df.bc_backbone$barcode_seq, function(x){stringdist(df.whitelist$bc, x, method = 'lv')} ))
+df.ld <- data.frame(lapply(df.bc_backbone$barcode_seq, function(x){stringdist(df.whitelist.2$bc, x, method = 'lv')} ))
 
 colnames(df.ld) <- df.bc_backbone$barcode_seq
 if (OUTPUT) {
-save(df.ld, df.whitelist, df.bc_backbone,file=sprintf('%s/K562/run1/Ld.RData', analysis_root))
+save(df.ld, df.whitelist.2, df.bc_backbone,file=sprintf('%s/K562/run1/v4/Ld.RData', analysis_root))
 }
 dim(df.ld)
-# [1] 1261 5872
+# [1] 1332 5872
 
-df.bc_mapped_to_whitelist <- data.frame(whitelist=df.whitelist$bc, 
-                                        wellid=df.whitelist$wellid, 
+df.bc_mapped_to_whitelist <- data.frame(whitelist=df.whitelist.2$bc, 
+                                        wellid=df.whitelist.2$wellid, 
                                         reads=0,k562_bc="")
 
 for (row in 1:nrow(df.bc_mapped_to_whitelist)){
@@ -110,27 +118,36 @@ for (row in 1:nrow(df.bc_mapped_to_whitelist)){
 }
 # number of bcs matching whitelist (inc with d=1)
 sum(df.ld==1000)
-# [1] 2637
+# [1] 2857
 
 # how many whitelist bc without NGS support? 
 sum(df.bc_mapped_to_whitelist$reads==0)
 # [1] 21
 
 if (OUTPUT){
-  save(df.ld, df.whitelist,df.bc_mapped_to_whitelist,
-       df.bc_backbone,file=sprintf('%s/k562/run1/Ld.post_matching.RData', analysis_root))
+  save(df.ld, df.whitelist.2,df.bc_mapped_to_whitelist,
+       df.bc_backbone,file=sprintf('%s/k562/run1/v4/Ld.post_matching.RData', analysis_root))
   write.csv(df.bc_mapped_to_whitelist, 
-            file=sprintf('%s/k562/run1/match_whitelist.csv', analysis_root),
+            file=sprintf('%s/k562/run1/v4/match_whitelist.csv', analysis_root),
             row.names = F, quote = F)
 }
+
+# double check the number
+load(file=sprintf('%s/K562/run1/v4/Ld.RData', analysis_root), verbose = T)
+# Ld: row - whitelist, col - K562 BC
+cat("\nWhite list BC matched (d=1):", sum(rowSums(df.ld<=1)>0), "\n")
+# White list BC matched (d=1): 1304 
+
+cat("\nK562 BCs matched (d=1):", sum(colSums(df.ld<=1)>0), "\n")
+# K562 BCs matched (d=1): 2856 
 ```
-### 1.3. Many hight freq NGS barcodes do not match to whitelist (3236 bcs in total). 
+### 1.3. Many hight freq NGS barcodes do not match to whitelist (3016 bcs in total). 
 Note that some will have mismatches to barcode patterns.
 ```{r}
 # many NGS reads do not match to whitelist
-load(file=sprintf('%s/k562/run1/Ld.RData', analysis_root), verbose = T)
+load(file=sprintf('%s/k562/run1/v4/Ld.RData', analysis_root), verbose = T)
 dim(df.ld)
-# [1] 1261 5872: row - whitelist, col - k562
+# [1] 1332 5872: row - whitelist, col - k562
 k562.not_wl_match_bc <- data.frame()
 idx <- c()
 for (col in 1:ncol(df.ld)){
@@ -143,89 +160,16 @@ k562.not_wl_match_bc$freq <- unname(sapply(idx, FUN=function(x)
   df.bc_backbone$count[df.bc_backbone$barcode_seq==x]))
 if (OUTPUT) {
   write.csv(k562.not_wl_match_bc, 
-            file=sprintf('%s/k562/run1/NGS_bc_not_match_wl.csv', analysis_root),
+            file=sprintf('%s/k562/run1/v4/NGS_bc_not_match_wl.csv', analysis_root),
             row.names = F, quote = F)
 }
 # num bc not in white list
 dim(k562.not_wl_match_bc)
-# [1] 3236    2
+# [1] 3016    2
 ```
 
-## 2. filter to remove low freq unique barcodes: 3236 -> 1054.
-
-```{r}
-k562.not_wl_match_bc.filtered <- k562.not_wl_match_bc[k562.not_wl_match_bc$freq>=100,]
-sum(k562.not_wl_match_bc.filtered$freq)
-# [1] 548,883 reads
-dim(k562.not_wl_match_bc.filtered)
-# [1] 1054    2
-if (OUTPUT) {
-  write.csv(k562.not_wl_match_bc.filtered, 
-            file=sprintf('%s/k562/run1/NGS_bc_not_match_wl.filter100.csv', analysis_root),
-            row.names = F, quote = F)
-}
-```
-how similar are the unique barcode to whitelist
-
-```{r}
-df.ld.k562bc_not_in_w.filtered <- df.ld[,k562.not_wl_match_bc.filtered$bc]
-dim(df.ld.k562bc_not_in_w.filtered)
-# [1] 1261 1054
-
-# minimum edit dist of each barcode to whitelist
-min_d <- data.frame(d=unlist( sapply(df.ld.k562bc_not_in_w.filtered, FUN = min)))
-dim(min_d)
-# [1] 1054    1
-df.hist <- min_d |> group_by(d) |> count()
-df.hist
-
-```
-how similar are the K562 barcodes amounts themselves?
-```{r}
-df.ld_bc_vs_bc <- data.frame(lapply(colnames(df.ld), function(x){stringdist(colnames(df.ld), x, method = 'lv')} ))
-dim(df.ld_bc_vs_bc)
-# [1] 5872 5872
-colnames(df.ld_bc_vs_bc) <- colnames(df.ld)
-rownames(df.ld_bc_vs_bc) <- colnames(df.ld)
-if (OUTPUT) {
-  save(df.ld_bc_vs_bc, file=sprintf('%s/k562/run1/Ld.k562bc_vs_bc.RData', analysis_root))
-
-}
-
-# d(i,i)=100
-for (i in 1:nrow(df.ld_bc_vs_bc)) {
-  j=i
-  df.ld_bc_vs_bc[i,j] <- 100
-}
-min_d <- data.frame(d=unlist( sapply(df.ld_bc_vs_bc, FUN = min)))
-df.hist <- min_d |> group_by(d) |> count()
-df.hist
-#        d     n
-#    <dbl> <int>
-#  1     1  4478
-#  2     2   179
-#  3     3   111
-#  4     4   132
-#  5     5   118
-#  6     6   189
-#  7     7   336
-#  8     8   281
-#  9     9    46
-# 10    10     2
-```
-histgram of distance between K562 raw barcode to whitelist. Shows two raw barcode populations.
-One matches whitelist, one unique to themselves. 
-```{r}
-
-load(file=sprintf('%s/k562/run1/Ld.RData', analysis_root), verbose = T)
-min_d <- data.frame(d=unlist( sapply(df.ld, FUN = min)))
-df.hist.2 <- min_d |> group_by(d) |> count()
-df.hist.2
-p <- ggplot(data=df.hist.2, aes(x=d, y=n))+geom_bar(stat="identity")+
-  ggtitle("edit dist(K562_raw_bc, whitelist)")
-p
-```
-For the unique population, cluster the barcodes from k562.not_wl_match_bc (not filtered): 
+## 2. filter to remove low freq unique barcodes: 3016 -> 963
+For the unique population, cluster the barcodes from k562.not_wl_match_bc; then filter on 100x cov: 
 ```{r}
 # the sequences are already in descending order of the count, so it is safe to merge
 bc_cluster.count <- c()
@@ -239,7 +183,7 @@ head(k562.not_wl_match_bc.2,1)
 df.ld_unique_k562 <- data.frame(lapply(k562.not_wl_match_bc.2$bc,
                                        function(x){stringdist(k562.not_wl_match_bc.2$bc, x, method = 'lv')} ))
 dim(df.ld_unique_k562)
-# [1] 3236 3236
+# [1] 3016 3016
 
 # start with all barcodes, end of each search set count for merged barcode to 0
 for (row in 1:dim(df.ld_unique_k562)[1]){
@@ -257,12 +201,15 @@ df.unique_bc_clustered <- data.frame(barcode_seq = bc_cluster.bc, freq = bc_clus
 df.unique_bc_clustered <- df.unique_bc_clustered[order(df.unique_bc_clustered$freq, decreasing = T),]
 df.unique_bc_clustered.filtered <- df.unique_bc_clustered[df.unique_bc_clustered$freq>=100,]
 
+# BCs post cluster:
+dim(df.unique_bc_clustered.filtered)
+# [1] 963   2
 if (OUTPUT) {
   write.csv(df.unique_bc_clustered, 
-            file=sprintf('%s/k562/run1/K562_unique_bc.clustered.csv', analysis_root),
+            file=sprintf('%s/k562/run1/v4/K562_unique_bc.clustered.csv', analysis_root),
             row.names = F, quote = F)
   write.csv(df.unique_bc_clustered.filtered, 
-            file=sprintf('%s/k562/run1/K562_unique_bc.clustered.filtered.csv', analysis_root),
+            file=sprintf('%s/k562/run1/v4/K562_unique_bc.clustered.filtered.csv', analysis_root),
             row.names = F, quote = F)
 }
 ```
@@ -272,7 +219,7 @@ df.ld_unique_k562.filtered <- data.frame(lapply(df.unique_bc_clustered.filtered$
                                        function(x){stringdist(df.unique_bc_clustered.filtered$barcode_seq, 
                                                               x, method = 'lv')} ))
 dim(df.ld_unique_k562.filtered)
-# [1] 1026 1026
+# [1] 963 963
 for (i in 1:nrow(df.ld_unique_k562.filtered)){
   df.ld_unique_k562.filtered[i,i] <- 100
 }
@@ -280,58 +227,105 @@ min_d <- data.frame(d=unlist( sapply(df.ld_unique_k562.filtered, FUN = min)))
 df.hist.3 <- min_d |> group_by(d) |> count()
 df.hist.3
 p <- ggplot(data=df.hist.3, aes(x=d, y=n))+geom_bar(stat="identity")+
-  ggtitle("edit dist amongst 1026 filtered_unique_bc")
+  ggtitle("edit dist amongst 963 filtered_unique_bc")
 p
 ```
 
-## 3. search plate1-5 bc_extract/, looking for bc matching filtered unique barcodes with d<=2.
+## 3. search plate1-6 bc_extract/, looking for bc matching filtered unique barcodes (high confident unique BCs) with d<=2.
 ### 3.2. output to df 
 ```{r}
-bc.K562_unique <- read.csv(file=sprintf('%s/k562/run1/K562_unique_bc.clustered.filtered.csv', analysis_root))
+bc.K562_unique <- read.csv(file=sprintf('%s/k562/run1/v4/K562_unique_bc.clustered.filtered.csv', analysis_root))
 rownames(bc.K562_unique) <- bc.K562_unique$barcode_seq
 # head(bc.K562_unique)
 #                                          barcode_seq freq
 # 1 GCTCAGTCAGTGAGTTCGTACTATGCTCTTCAGGTATGACTAAGAGCGGT 3471
 # 2 GCTCCTACAGAACGTTAAAACTTTACTCGACAGGAAGGACAAAGAGCGGT 2689
 
-plate <- "plate1"
-
-df.match_bc <- data.frame(matrix(data=NA, nrow=0, ncol=6))
-colnames(df.match_bc) <- c("d","well_id","wellbc","wellbc.freq","k562_bc","k562_bc.freq")
-
-# loop through each well on the plate
-csvlist <- list.files(path=file.path(analysis_root, 'run2/bc_extract/', plate), 
-           pattern = ".bc.csv")
-for (csvname in csvlist) {
-  print(csvname)
-  # csvname <- csvlist[1]
-  df.wellbc <- read.csv(file =file.path(analysis_root, 'run2/bc_extract/', plate, csvname))
-  # row: wellbc, col: K562 bc
-  df.ld <- data.frame(lapply(bc.K562_unique$barcode_seq, function(x){stringdist(df.wellbc$barcode_seq, x, method = 'lv')} ))
-  # search each row (wellbc) to find matching bc
-  for (id.wellbc in 1:nrow(df.ld)){
-    id.k562bc <- which(df.ld[id.wellbc,]<=2)
-    if (length(id.k562bc)>0) {
-      tmp.df <- data.frame(d=unlist(unname(as.vector(df.ld[id.wellbc,id.k562bc]))),
-                           well_id=rep(str_remove(csvname, '.bc.csv'),length(id.k562bc)), 
-                           wellbc=rep(df.wellbc$barcode_seq[id.wellbc], length(id.k562bc)),
-                           wellbc.freq=rep(df.wellbc$count[id.wellbc], length(id.k562bc)),
-                           k562_bc=bc.K562_unique$barcode_seq[id.k562bc],
-                           k562_bc.freq=bc.K562_unique$freq[id.k562bc]
-                           )
-      df.match_bc <- rbind(df.match_bc, tmp.df)
+# plate <- "plate1"
+for (plate in c("plate1","plate2","plate3","plate4","plate5","plate6")) {
+  df.match_bc <- data.frame(matrix(data=NA, nrow=0, ncol=6))
+  colnames(df.match_bc) <- c("d","well_id","wellbc","wellbc.freq","k562_bc","k562_bc.freq")
+  
+  # loop through each well on the plate
+  csvlist <- list.files(path=file.path(analysis_root, 'run2/bc_extract/', plate), 
+             pattern = ".bc.csv")
+  for (csvname in csvlist) {
+    print(csvname)
+    # csvname <- csvlist[1]
+    df.wellbc <- read.csv(file =file.path(analysis_root, 'run2/bc_extract/', plate, csvname))
+    # row: wellbc, col: K562 bc
+    df.ld <- data.frame(lapply(bc.K562_unique$barcode_seq, function(x){stringdist(df.wellbc$barcode_seq, x, method = 'lv')} ))
+    # search each row (wellbc) to find matching bc
+    for (id.wellbc in 1:nrow(df.ld)){
+      id.k562bc <- which(df.ld[id.wellbc,]<=2)
+      if (length(id.k562bc)>0) {
+        tmp.df <- data.frame(d=unlist(unname(as.vector(df.ld[id.wellbc,id.k562bc]))),
+                             well_id=rep(str_remove(csvname, '.bc.csv'),length(id.k562bc)), 
+                             wellbc=rep(df.wellbc$barcode_seq[id.wellbc], length(id.k562bc)),
+                             wellbc.freq=rep(df.wellbc$count[id.wellbc], length(id.k562bc)),
+                             k562_bc=bc.K562_unique$barcode_seq[id.k562bc],
+                             k562_bc.freq=bc.K562_unique$freq[id.k562bc]
+                             )
+        df.match_bc <- rbind(df.match_bc, tmp.df)
+      }
     }
   }
-}
-if (OUTPUT) {
-  save(df.match_bc, bc.K562_unique, 
-     file = sprintf('%s/K562/run1/v3/%s.rawbc_match_K562_unique_bc.Rdata', analysis_root, plate))
-    # output matching to csv format
-  for (plate in c("plate1","plate2","plate3","plate4","plate5")) {
-    load(file = sprintf('%s/K562/run1/v3/%s.rawbc_match_K562_unique_bc.Rdata', 
-                        analysis_root, plate), verbose = T)
-    write.csv(df.match_bc, quote = F,
-              file = sprintf('%s/K562/run1/v3/%s.rawbc_match_K562_unique_bc.csv', analysis_root, plate))
+  if (T) {
+    save(df.match_bc, bc.K562_unique, 
+       file = sprintf('%s/K562/run1/v4/%s.rawbc_match_K562_unique_bc.Rdata', analysis_root, plate))
+      # output matching to csv format
+    # for (plate in c("plate1","plate2","plate3","plate4","plate5")) {
+    #   load(file = sprintf('%s/K562/run1/v4/%s.rawbc_match_K562_unique_bc.Rdata', 
+    #                       analysis_root, plate), verbose = T)
+      write.csv(df.match_bc, quote = F,
+                file = sprintf('%s/K562/run1/v4/%s.rawbc_match_K562_unique_bc.csv', analysis_root, plate))
+    
   }
 }
+```
+### 3.3 analyse matched barcodes
+#### 3.3.1 load all matched bc
+```{r}
+df.match_bc.all <- data.frame(matrix(data=NA, nrow=0, ncol=6))
+colnames(df.match_bc.all) <- c("d","well_id","wellbc","wellbc.freq","k562_bc","k562_bc.freq")
+
+for (plate in c("plate1","plate2","plate3","plate4","plate5","plate6")) {
+  load(file = sprintf('%s/K562/run1/v4/%s.rawbc_match_K562_unique_bc.Rdata', analysis_root, plate), verbose = T)
+  df.match_bc.all <- rbind(df.match_bc.all, df.match_bc)
+}
+dim(df.match_bc.all)
+# [1] 104663     6
+head(df.match_bc.all,1)
+#   d   well_id                                             wellbc wellbc.freq
+# 1 0 plate1_A1 GCTCACTCAGTAGGTTAAAACTCTCCTCCCGAGGATCGACGAGGAGCGGT         284
+#                                              k562_bc k562_bc.freq
+# 1 GCTCACTCAGTAGGTTAAAACTCTCCTCCCGAGGATCGACGAGGAGCGGT         1193
+```
+### 3.4 K562 unique BCs not found in raw BCs: ?? 
+over half are high freq BCs
+```{r}
+# unique BCs without matching: 
+bc_k562.not_match <- setdiff(bc.K562_unique$barcode_seq, unique(df.match_bc.all$k562_bc))
+length(bc_k562.not_match)
+# [1] 14
+bc.K562_unique.not_match <- bc.K562_unique[bc_k562.not_match,]
+head(bc.K562_unique.not_match)
+#                                                    freq
+# GCTCAGTCAGTGAGTTCGTACTATGCTCTTCAGGTATGACTAAGAGCGGT 3471
+# GCTCTAGCAGCTAGTTTGCACTCAACTCTTAAGGGAGGACAAAGAGCGGT 1413
+# GCTCGTTCAGCTTGTTCGCACTCCGCTCAATAGGGAAGACATCGAGCGGT 1353
+dim(bc.K562_unique.not_match)
+# [1] 14  2
+if (OUTPUT) {
+write.csv(bc.K562_unique.not_match, 
+          file=sprintf('%s/K562/run1/v4/plate_all.K562_unique_bc.not_match_rawBC.csv', analysis_root), 
+          quote = F)
+    
+}
+```
+plot coverage of these non-matching BCs
+```{r}
+p <- ggplot(data=data.frame(coverage=bc.K562_unique.not_match$freq), aes(x=coverage))+geom_histogram()+
+  ggtitle("coverage on 14 K562 BCs which don't match to raw BCs with d<=2")
+p
 ```
